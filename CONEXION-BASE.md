@@ -79,6 +79,9 @@ Guardar un presupuesto nuevo hace, en orden:
    si es una reedición, que conserva el número que ya tenía. El `PATCH` pide la fila de
    vuelta: PostgREST contesta bien aunque no cambie nada, y si no vuelve ninguna es que
    el pendiente lo descartaron desde otro lado. Se avisa y lo cargado queda como nuevo.
+   Al emitir un pendiente, el número se pide **después** de ese `PATCH` (y se graba con
+   un segundo `PATCH` filtrado por `numero_presupuesto=is.null`): si el pendiente ya no
+   existía, no se gasta ningún número. Antes se pedía primero y quedaba un hueco.
 4. Reemplazar `trabajo_items`: `DELETE` de los existentes (si había) + `POST` de los
    actuales.
 

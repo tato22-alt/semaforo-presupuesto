@@ -845,28 +845,47 @@ async function guardarEnBase(p, emitir = true){
 
   /* El número se pide una sola vez en la vida de un trabajo: cuando se emite. Ni al
      abrir la herramienta, ni al dejarlo pendiente, ni al reeditar uno ya emitido
-     —pedirlo lo gasta para siempre—. Y se pide acá, después del cliente y el
-     vehículo, para no gastarlo si esos pasos fallan. */
+     —pedirlo lo gasta para siempre—. Y se pide lo más tarde posible: después del
+     cliente y el vehículo, y al emitir un pendiente, después de comprobar que el
+     pendiente sigue existiendo. Así ningún paso que falle deja un número quemado. */
   const estrenaNumero = emitir && numero == null;
-  if(estrenaNumero) numero = await pedirProximoNumero();
-  const nombre = numero != null ? 'El presupuesto N° ' + numero : 'El pendiente';
-
-  if(id_trabajo){
-    const cambio = estrenaNumero ? { ...datosTrabajo, numero_presupuesto: numero } : datosTrabajo;
-    const r = await api('/rest/v1/trabajos?id_trabajo=eq.' + id_trabajo + '&select=id_trabajo', {
+  const yaDescartado = () => {
+    const e = new Error('Este pendiente lo habían descartado. Quedó en pantalla como uno nuevo: guardalo de nuevo si lo querés');
+    e.identidad = { id_trabajo: null, id_cliente, id_vehiculo, numero: null };
+    return e;
+  };
+  /* PATCH que pide la fila de vuelta. PostgREST contesta que salió bien aunque no
+     haya cambiado ninguna fila: si no vuelve ninguna, el trabajo ya no existe
+     (alguien descartó este pendiente desde el historial, desde otro equipo, o se
+     recuperó un borrador viejo de un pendiente que después se borró). */
+  const actualizar = async (filtro, cambio, error) => {
+    const r = await api('/rest/v1/trabajos?id_trabajo=eq.' + id_trabajo + filtro + '&select=id_trabajo', {
       method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(cambio)
     });
-    if(!r.ok) throw new Error(nombre + ' no se pudo actualizar');
-    /* PostgREST contesta que salió bien aunque no haya cambiado ninguna fila. Si no
-       vuelve ninguna, el trabajo ya no existe: alguien descartó este pendiente desde
-       el historial o desde otro equipo. Lo cargado sigue en pantalla, ahora como
-       uno nuevo, para que el próximo Guardar lo cree en vez de chocar otra vez. */
-    if(!(await leerJSON(r) || []).length){
-      const e = new Error('Este pendiente lo habían descartado. Quedó en pantalla como uno nuevo: guardalo de nuevo si lo querés');
-      e.identidad = { id_trabajo: null, id_cliente, id_vehiculo, numero: null };
-      throw e;
+    if(!r.ok) throw new Error(error);
+    return (await leerJSON(r) || []).length > 0;
+  };
+
+  let nombre = numero != null ? 'El presupuesto N° ' + numero : 'El pendiente';
+  if(id_trabajo){
+    /* Primero los datos, SIN número. Antes el número se pedía antes de este PATCH:
+       si el pendiente ya no existía, el número se gastaba igual y el siguiente
+       presupuesto salía salteado. Lo cargado sigue en pantalla, ahora como uno
+       nuevo, para que el próximo Guardar lo cree en vez de chocar otra vez. */
+    if(!await actualizar('', datosTrabajo, nombre + ' no se pudo actualizar')) throw yaDescartado();
+    if(estrenaNumero){
+      numero = await pedirProximoNumero();
+      nombre = 'El presupuesto N° ' + numero;
+      /* Sólo si sigue sin número: el trigger de la base no deja cambiar uno emitido. */
+      if(!await actualizar('&numero_presupuesto=is.null', { numero_presupuesto: numero },
+                           nombre + ' no se pudo asignar. Guardá de nuevo'))
+        throw yaDescartado();
     }
   }else{
+    if(estrenaNumero){
+      numero = await pedirProximoNumero();
+      nombre = 'El presupuesto N° ' + numero;
+    }
     const nuevo = { ...datosTrabajo, origen_carga: 'presupuesto_web' };
     if(numero != null) nuevo.numero_presupuesto = numero;
     const r = await api('/rest/v1/trabajos', {
