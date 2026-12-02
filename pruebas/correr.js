@@ -628,8 +628,9 @@ prueba('Si descartaron el pendiente desde otro equipo, guardar avisa y no pierde
   await menu(page, 'b-pdf');
   await aviso(page, /lo habían descartado/);
   igual(await page.inputValue('#cliente'), 'Ana Ruiz', 'lo cargado sigue en pantalla');
+  igual(base.numero, 16000, 'el intento que chocó no gasta número');
   await menu(page, 'b-pdf');
-  await aviso(page, /Guardado con el N° 16001/);   // el 16000 se gastó en el intento que chocó (RF-020)
+  await aviso(page, /Guardado con el N° 16000/);   // sin hueco en la numeración
   igual(base.tablas.trabajos.map(t => t.txt_cliente), ['Ana Ruiz'], 'trabajos en la base');
   igual(base.tablas.trabajo_items.length, 2, 'renglones');
 });
